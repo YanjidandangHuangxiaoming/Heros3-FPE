@@ -1,0 +1,50 @@
+name: Build and Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Release (Win32)
+        run: msbuild HeroFpe.sln /p:Configuration=Release /p:Platform=Win32 /m
+
+      - name: Prepare release artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "Release\HeroFpe.exe" "dist\HeroFpe.exe"
+          Compress-Archive -Path "Release\HeroFpe.exe", "README.md", "LICENSE" -DestinationPath "dist\HeroFpe-win32.zip" -Force
+
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $tag = $env:GITHUB_REF_NAME
+          } else {
+            $tag = "v1.0.$env:GITHUB_RUN_NUMBER"
+          }
+          echo "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: HeroFpe ${{ env.RELEASE_TAG }}
+          generate_release_notes: true
+          files: |
+            dist/HeroFpe.exe
+            dist/HeroFpe-win32.zip
