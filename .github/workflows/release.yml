@@ -22,8 +22,33 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
+      - name: Install MFC & detect PlatformToolset
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -property installationPath
+          $vsVer = & $vswhere -latest -products * -property installationVersion
+          $major = ($vsVer -split '\.')[0]
+
+          $toolset = switch ($major) {
+            "18" { "v145" }
+            "17" { "v143" }
+            default { "v143" }
+          }
+          echo "PLATFORM_TOOLSET=$toolset" >> $env:GITHUB_ENV
+          Write-Host "Detected VS $vsVer at $vsPath (PlatformToolset=$toolset)"
+
+          $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vs_installer.exe"
+          & $installer modify `
+            --installPath "$vsPath" `
+            --add Microsoft.VisualStudio.Component.VC.ATLMFC `
+            --quiet --norestart --wait
+          if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
+            throw "vs_installer.exe failed with exit code $LASTEXITCODE"
+          }
+
       - name: Build Release (Win32)
-        run: msbuild HeroFpe.sln /p:Configuration=Release /p:Platform=Win32 /m
+        run: msbuild HeroFpe.sln /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=${{ env.PLATFORM_TOOLSET }} /m
 
       - name: Prepare release artifacts
         shell: pwsh
